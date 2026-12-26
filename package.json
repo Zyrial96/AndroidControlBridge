@@ -1,0 +1,14 @@
+{
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "playwright-core": "^1.66.0",
+    "zod": "4.6.7"
+  },
+  "name": "android-control-bridge",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "test": "node --test --test-concurrency=2 *.test.mjs wasmdroid/local/*.test.mjs wasmdroid/worker/*.test.mjs"
+  }
+}

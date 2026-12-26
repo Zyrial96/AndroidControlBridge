@@ -1,0 +1,71 @@
+name: Verify
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Quellformate prüfen
+        shell: python
+        run: |
+          import ast, json, pathlib, xml.etree.ElementTree as ET
+          files = [p for p in pathlib.Path('.').rglob('*') if p.is_file() and '.git' not in p.parts]
+          for p in files:
+              if p.suffix == '.py':
+                  ast.parse(p.read_text(), filename=str(p))
+              elif p.suffix in ('.xml', '.csproj'):
+                  ET.parse(p)
+              elif p.suffix == '.json':
+                  json.loads(p.read_text())
+          print(len(files), 'files checked')
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node --test --test-concurrency=2 *.test.mjs wasmdroid/local/*.test.mjs wasmdroid/worker/*.test.mjs
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test-App und Signaturprüfung aus Quellen bauen
+        run: |
+          javac --release 17 Verify.java
+          export BRIDGE_DATA="$RUNNER_TEMP/qa-device"
+          if ! test -r "$ANDROID_HOME/platforms/android-36/android.jar" || ! test -x "$ANDROID_HOME/build-tools/36.0.0/d8"; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          fi
+          probe/build.sh
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$BRIDGE_DATA/inbox/probe.apk"
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Laufzeit mit gebundenem Chromium bauen
+        run: docker build --tag bridge-test .
+      - name: Browser, Node und Java als Dienstbenutzer testen
+        run: |
+          docker run --rm --network none bridge-test sh -ec '
+            test "$(id -u)" != 0
+            test -r Verify.class
+            node -v
+            java -version
+            bridge-chrome --version
+            test -f wasmdroid/local/release.json
+            test ! -e /data/profile
+            test ! -e /app/wasmdroid/local-data
+          '
